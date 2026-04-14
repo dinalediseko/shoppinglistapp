@@ -1,0 +1,278 @@
+<!-- ============================= -->
+<!-- SLApp – Portfolio PRO Version -->
+<!-- Real-time Collaborative App   -->
+<!-- ============================= -->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>SLApp — Real-Time Shopping List</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;600&display=swap" rel="stylesheet">
+
+  <style>
+    body {
+      margin: 0;
+      font-family: 'Montserrat', sans-serif;
+      background: linear-gradient(135deg, #f3f2ed, #e8f5e9);
+      color: #013113;
+      display: flex;
+      justify-content: center;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 420px;
+      padding: 20px;
+    }
+
+    h1 { text-align: center; margin-bottom: 5px; }
+
+    .tagline {
+      text-align: center;
+      font-size: 14px;
+      margin-bottom: 20px;
+      opacity: 0.7;
+    }
+
+    img {
+      display: block;
+      margin: 0 auto 20px;
+      width: 110px;
+      border-radius: 50%;
+    }
+
+    input, select, button {
+      width: 100%;
+      padding: 12px;
+      margin: 8px 0;
+      border-radius: 10px;
+      border: none;
+    }
+
+    button {
+      background: #013113;
+      color: white;
+      cursor: pointer;
+    }
+
+    .list-header {
+      background: white;
+      padding: 10px;
+      border-radius: 10px;
+      margin-bottom: 10px;
+      text-align: center;
+      font-size: 13px;
+    }
+
+    ul { list-style: none; padding: 0; }
+
+    li {
+      padding: 14px;
+      margin: 8px 0;
+      background: white;
+      border-radius: 10px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .meta { font-size: 12px; opacity: 0.6; }
+    .hidden { display: none; }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+
+    <img src="assets/propic.png">
+
+    <h1>SLApp</h1>
+    <p class="tagline">Real-time shared shopping made simple</p>
+
+    <!-- AUTH -->
+    <div id="auth-section">
+      <input id="email" placeholder="Email">
+      <input id="password" type="password" placeholder="Password">
+      <button id="signup-btn">Sign Up</button>
+      <button id="login-btn">Log In</button>
+    </div>
+
+    <!-- LIST -->
+    <div id="list-section" class="hidden">
+      <input id="list-id" placeholder="e.g. -Nx7aBc123XyZ">
+      <button id="join-btn">Join List</button>
+      <button id="create-btn">Create List</button>
+    </div>
+
+    <!-- APP -->
+    <div id="app" class="hidden">
+
+      <div class="list-header hidden" id="list-info">
+        List ID: <span id="list-id-display"></span>
+        <button id="copy-btn">Copy</button>
+      </div>
+
+      <button id="logout-btn">Log Out</button>
+
+      <input id="item-input" placeholder="Add item">
+
+      <select id="category">
+        <option>Groceries</option>
+        <option>Toiletries</option>
+        <option>Household</option>
+      </select>
+
+      <button id="add-btn">Add Item</button>
+
+      <ul id="list"></ul>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js";
+    import { getDatabase, ref, push, onValue, update, get } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js";
+    import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCV4-Qx3jDmFmSx4BU8bq-j7MfR-hhSTUk",
+      authDomain: "slapp-ed.firebaseapp.com",
+      databaseURL: "https://slapp-ed-default-rtdb.europe-west1.firebasedatabase.app/",
+      projectId: "slapp-ed"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const auth = getAuth(app);
+
+    let user = null;
+    let listId = null;
+
+    const appUI = document.getElementById("app");
+    const listEl = document.getElementById("list");
+    const input = document.getElementById("item-input");
+    const category = document.getElementById("category");
+    const emailEl = document.getElementById("email");
+    const passwordEl = document.getElementById("password");
+    const listInfo = document.getElementById("list-info");
+    const listDisplay = document.getElementById("list-id-display");
+
+    document.getElementById("signup-btn").onclick = () => {
+      createUserWithEmailAndPassword(auth, emailEl.value, passwordEl.value)
+        .catch(e => alert(e.message));
+    };
+
+    document.getElementById("login-btn").onclick = () => {
+      signInWithEmailAndPassword(auth, emailEl.value, passwordEl.value)
+        .catch(e => alert(e.message));
+    };
+
+    document.getElementById("logout-btn").onclick = () => {
+      listId = null;
+      listEl.innerHTML = "";
+      listInfo.classList.add("hidden");
+      signOut(auth);
+    };
+
+    onAuthStateChanged(auth, (u) => {
+      user = u;
+      document.getElementById("auth-section").classList.toggle("hidden", !!u);
+      document.getElementById("list-section").classList.toggle("hidden", !u);
+      appUI.classList.add("hidden");
+    });
+
+    document.getElementById("create-btn").onclick = () => {
+      const newList = push(ref(db, "lists"));
+      listId = newList.key;
+
+      showList();
+    };
+
+    document.getElementById("join-btn").onclick = async () => {
+      const id = document.getElementById("list-id").value.trim();
+      const snap = await get(ref(db, `lists/${id}`));
+      if (!snap.exists()) return alert("List not found");
+      listId = id;
+      showList();
+    };
+
+    function showList() {
+      document.getElementById("list-section").classList.add("hidden");
+      appUI.classList.remove("hidden");
+
+      listDisplay.textContent = listId;
+      listInfo.classList.remove("hidden");
+
+      loadList();
+    }
+
+    document.getElementById("copy-btn").onclick = () => {
+      navigator.clipboard.writeText(listId);
+
+      const toast = document.createElement("div");
+      toast.textContent = "List ID copied!";
+      toast.style.position = "fixed";
+      toast.style.bottom = "20px";
+      toast.style.left = "50%";
+      toast.style.transform = "translateX(-50%)";
+      toast.style.background = "#013113";
+      toast.style.color = "white";
+      toast.style.padding = "10px 20px";
+      toast.style.borderRadius = "8px";
+      toast.style.boxShadow = "0 4px 10px rgba(0,0,0,0.2)";
+
+      document.body.appendChild(toast);
+
+      setTimeout(() => toast.remove(), 2000);
+    };
+
+    function loadList() {
+      const itemsRef = ref(db, `lists/${listId}/items`);
+
+      onValue(itemsRef, (snap) => {
+        listEl.innerHTML = "";
+
+        if (!snap.exists()) {
+          listEl.innerHTML = "<li>No items yet...</li>";
+          return;
+        }
+
+        Object.entries(snap.val()).forEach(([id, item]) => {
+          const li = document.createElement("li");
+
+          const left = document.createElement("span");
+          left.textContent = `${item.name} (${item.category})`;
+
+          const right = document.createElement("span");
+          right.className = "meta";
+          right.textContent = item.bought ? "✔" : "🛒";
+
+          li.onclick = () => {
+            update(ref(db, `lists/${listId}/items/${id}`), {
+              bought: !item.bought
+            });
+          };
+
+          li.append(left, right);
+          listEl.append(li);
+        });
+      });
+    }
+
+    document.getElementById("add-btn").onclick = () => {
+      if (!input.value) return;
+
+      push(ref(db, `lists/${listId}/items`), {
+        name: input.value,
+        category: category.value,
+        bought: false
+      });
+
+      input.value = "";
+    };
+  </script>
+</body>
+</html>
